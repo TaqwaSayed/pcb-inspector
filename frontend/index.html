@@ -1,0 +1,64 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCB Inspector</title>
+<style>
+:root{--bg:#050d1f;--card:#0b1a35;--line:#173a6b;--tx:#e8f0ff;--mu:#7f96bd;--ac:#18b6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif;display:flex;min-height:100vh}
+aside{width:200px;background:#071428;border-right:1px solid var(--line);padding:18px 12px}
+.logo{font-weight:700;font-size:18px;margin-bottom:22px}.logo b{color:var(--ac)}
+.nav{display:block;width:100%;text-align:left;background:none;border:0;color:var(--mu);padding:11px 12px;border-radius:8px;margin-bottom:4px;cursor:pointer;font-size:14px}
+.nav.on{background:#0a58d6;color:#fff}
+main{flex:1;padding:20px;min-width:0}h2{margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:14px}@media(max-width:900px){.grid{grid-template-columns:1fr}aside{display:none}}
+img{max-width:100%;border-radius:8px;display:block}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.btn{background:var(--ac);color:#04122a;border:0;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer}.btn.s{background:#12305d;color:var(--tx)}
+label{display:block;color:var(--mu);font-size:12px;margin-bottom:4px}select,input[type=file]{background:#0d2146;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:7px}
+.d{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #12284d}.d i{width:11px;height:11px;border-radius:50%}.d span{margin-left:auto;font-weight:600}
+.badge{display:inline-block;padding:7px 14px;border-radius:20px;font-weight:600}.ok{background:#0b7a3e}.bad{background:#b3261e}
+.four{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.four figure{margin:0;text-align:center;color:var(--mu);font-size:12px}
+.ring{width:92px;height:92px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),#12284d 0);display:grid;place-items:center;margin:0 auto 6px}
+.ring b{width:72px;height:72px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:15px;color:var(--tx)}
+.rings{display:flex;gap:22px;flex-wrap:wrap}.rings div{text-align:center;color:var(--mu);font-size:12px}.hid{display:none}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 8px;border-bottom:1px solid #12284d;text-align:left}th{color:var(--mu);font-weight:500}
+.ph{border:2px dashed var(--line);border-radius:12px;padding:50px;text-align:center;color:var(--mu)}
+</style></head><body>
+<aside><div class="logo">PCB <b>Inspector</b></div>
+<button class="nav on" data-t="inspect">🔍 Inspect</button><button class="nav" data-t="v3d">🧊 3D View</button>
+<button class="nav" data-t="labt">🧪 Morphology Lab</button><button class="nav" data-t="met">📊 Results &amp; Metrics</button></aside>
+<main>
+<section id="inspect"><h2>Inspection Result</h2>
+<div class="card row"><div><label>Template (good board)</label><input type="file" id="ft" accept="image/*"></div><div><label>Test image</label><input type="file" id="fs" accept="image/*"></div>
+<button class="btn" id="run">Inspect</button><button class="btn s" id="smp">Load DeepPCB sample</button><span id="msg" style="color:var(--mu)"></span></div>
+<div class="grid"><div class="card"><div id="ov" class="ph">Upload a template + test image, or load a sample</div></div>
+<div class="card"><b>Detected Defects (6 Types)</b><div id="list"></div><p>Inspection Status: <span id="st" class="badge ok">—</span></p>
+<p style="color:var(--mu);font-size:12px" id="al"></p></div></div>
+<div class="card"><b>Morphology Analysis</b><div class="four" id="four"></div></div></section>
+<section id="v3d" class="hid"><h2>3D View</h2><div class="card ph">2.5D reconstruction (heightmap → Marching Cubes → STL) — <b>Person 2 task</b>.<br>Hook: <code>POST /api/mesh</code> in api.py</div></section>
+<section id="labt" class="hid"><h2>Morphology Lab</h2><div class="card row"><div><label>Image</label><input type="file" id="lf" accept="image/*"></div>
+<div><label>Operation</label><select id="op"><option>erode</option><option>dilate</option><option selected>open</option><option>close</option><option>gradient</option><option>tophat</option><option>blackhat</option><option>otsu</option><option>thin</option><option>thicken</option></select></div>
+<div><label>Structuring element</label><select id="sh"><option>rect</option><option>ellipse</option><option>cross</option></select></div>
+<div><label>Size: <span id="szv">3</span></label><input type="range" id="sz" min="1" max="31" step="2" value="3"></div></div>
+<div class="grid" style="grid-template-columns:1fr 1fr"><div class="card"><label>Original</label><img id="lo"></div><div class="card"><label>Result (live)</label><img id="lr"></div></div></section>
+<section id="met" class="hid"><h2>Results &amp; Metrics</h2><div class="card"><b>Detection (IoU &gt; 0.33)</b><div class="rings" id="rings" style="margin-top:12px"></div></div>
+<div class="card"><b>Per defect type (class-aware)</b><table id="pc"></table></div><div class="card" id="alm"></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s),COL={open:'#e63c3c',short:'#fa9628',mousebite:'#3cc85a',spur:'#9664e6',"pin-hole":'#2896f0',"spurious copper":'#fad21e'};
+document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+['inspect','v3d','labt','met'].forEach(t=>$('#'+t).classList.toggle('hid',t!==b.dataset.t));if(b.dataset.t==='met')loadMet()});
+function show(r){$('#ov').className='';$('#ov').innerHTML=`<img src="${r.images.overlay}">`;
+$('#list').innerHTML=Object.entries(r.counts).map(([k,v])=>`<div class="d"><i style="background:${COL[k]}"></i>${k}<span>${v}</span></div>`).join('');
+$('#st').textContent=r.status;$('#st').className='badge '+(r.defects.length?'bad':'ok');
+$('#al').textContent=`Alignment: ${r.align.applied?'applied':'identity'} · inliers ${r.align.inliers}/${r.align.matches} · reproj. error ${r.align.err_before.toFixed(2)}→${r.align.err_after.toFixed(2)} px · skeleton: ${r.skeleton.endpoints} ends, ${r.skeleton.branches} branches`;
+$('#four').innerHTML=['original','processed','difference','skeleton'].map(k=>`<figure><img src="${r.images[k]}">${k}</figure>`).join('')}
+async function go(p,o){$('#msg').textContent='Processing…';try{const r=await fetch(p,o);if(!r.ok)throw 0;show(await r.json());$('#msg').textContent=''}catch(e){$('#msg').textContent='Error'}}
+let si=0;$('#smp').onclick=()=>go('/api/sample/'+(si++));
+$('#run').onclick=()=>{if(!$('#ft').files[0]||!$('#fs').files[0])return $('#msg').textContent='Choose both images';const f=new FormData();f.append('template',$('#ft').files[0]);f.append('test',$('#fs').files[0]);go('/api/inspect',{method:'POST',body:f})};
+let tm;function lab(){const f=$('#lf').files[0];if(!f)return;clearTimeout(tm);tm=setTimeout(async()=>{const d=new FormData();d.append('image',f);d.append('op',$('#op').value);d.append('shape',$('#sh').value);d.append('size',$('#sz').value);
+const r=await(await fetch('/api/lab',{method:'POST',body:d})).json();$('#lr').src=r.image},120)}
+$('#lf').onchange=()=>{$('#lo').src=URL.createObjectURL($('#lf').files[0]);lab()};['op','sh','sz'].forEach(i=>$('#'+i).oninput=()=>{$('#szv').textContent=$('#sz').value;lab()});
+async function loadMet(){const m=await(await fetch('/api/metrics')).json();if(!m.detection){$('#rings').innerHTML='Run eval_detection.py first';return}
+const rg=[['Precision',m.detection.precision,'#18b6ff'],['Recall',m.detection.recall,'#2ecc71'],['F1',m.detection.f1,'#9b6bff'],['Class-aware F1',m.class_aware.f1,'#ff9a1f']];
+$('#rings').innerHTML=rg.map(([n,v,c])=>`<div><div class="ring" style="--p:${v*100};--c:${c}"><b>${(v*100).toFixed(1)}%</b></div>${n}</div>`).join('');
+$('#pc').innerHTML='<tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1</th></tr>'+Object.entries(m.per_class).map(([k,v])=>`<tr><td>${k}</td><td>${(v.precision*100).toFixed(1)}%</td><td>${(v.recall*100).toFixed(1)}%</td><td>${(v.f1*100).toFixed(1)}%</td></tr>`).join('');
+$('#alm').innerHTML=`<b>Alignment</b> — reprojection error ${m.alignment.err_before.toFixed(2)} → ${m.alignment.err_after.toFixed(2)} px on ${m.images} test pairs`}
+</script></body></html>

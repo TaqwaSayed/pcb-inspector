@@ -1,0 +1,8 @@
+﻿DeepPCB/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.idea/
+*.pt
+*.pth
