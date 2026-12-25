@@ -140,17 +140,6 @@ Paper: Sanli Tang, Fan He, Xiaolin Huang, and Jie Yang, “[Online PCB Defect De
 
 The original DeepPCB README states that the dataset is for research use. Review the original repository's dataset terms before using or redistributing dataset images. The ten small files under `frontend/gallery_samples/` are preview copies of five DeepPCB pairs; they are not the complete dataset.
 
-## Screenshots
-
-Screenshots were not available in the inspected workspace. Add presentation screenshots here when captured:
-
-| View | Screenshot |
-|---|---|
-| Inspection dashboard and sample gallery | _Screenshot placeholder_ |
-| Detection results | _Screenshot placeholder_ |
-| Interactive 3D viewer | _Screenshot placeholder_ |
-| Morphology Lab and metrics | _Screenshot placeholder_ |
-
 ## License
 
 No top-level license file was present in the inspected project. Add a project license if you intend to grant reuse rights. Dataset terms are separate; see the original DeepPCB repository.
