@@ -4,6 +4,7 @@ from skimage.morphology import skeletonize
 
 CLS = {1: 'open', 2: 'short', 3: 'mousebite', 4: 'spur', 5: 'pin-hole', 6: 'spurious copper'}
 COLORS = {1: (60, 60, 230), 2: (40, 150, 250), 3: (90, 200, 60), 4: (230, 110, 150), 5: (240, 150, 40), 6: (30, 210, 250)}  # BGR
+CONFIG = dict(tophat=True, align=True, clean=True, diff_open=True, min_area=30)   # switches used by the ablation study
 _SH = {'rect': cv2.MORPH_RECT, 'ellipse': cv2.MORPH_ELLIPSE, 'cross': cv2.MORPH_CROSS}
 def K(shape, n): return cv2.getStructuringElement(_SH[shape], (n, n))
 def to_gray(i): return cv2.cvtColor(i, cv2.COLOR_BGR2GRAY) if i.ndim == 3 else i
@@ -12,11 +13,12 @@ def to_gray(i): return cv2.cvtColor(i, cv2.COLOR_BGR2GRAY) if i.ndim == 3 else i
 def binarize(g):
     """Top-Hat/Bottom-Hat illumination flattening -> Otsu -> Opening/Closing."""
     g = cv2.GaussianBlur(g, (3, 3), 0); k = K('ellipse', 31)
-    f = cv2.subtract(cv2.add(g, cv2.morphologyEx(g, cv2.MORPH_TOPHAT, k)), cv2.morphologyEx(g, cv2.MORPH_BLACKHAT, k))
+    f = cv2.subtract(cv2.add(g, cv2.morphologyEx(g, cv2.MORPH_TOPHAT, k)), cv2.morphologyEx(g, cv2.MORPH_BLACKHAT, k)) if CONFIG['tophat'] else g
     _, m = cv2.threshold(f, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     if m.mean() > 127: m = 255 - m            # copper is the minority class
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, K('rect', 3))
-    return cv2.morphologyEx(m, cv2.MORPH_CLOSE, K('rect', 3))
+    if CONFIG['clean']:
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, K('rect', 3)); m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, K('rect', 3))
+    return m
 
 # ---------- 2. Alignment (ORB + RANSAC homography) ----------
 def align(tmpl, test):
@@ -41,9 +43,15 @@ def _box(x, y, w, h, m=15):
     return [int(cx - hx), int(cy - hy), int(cx + hx), int(cy + hy)]
 
 # ---------- 3. Morphological defect detection ----------
-def detect(mt, ms, min_area=12):
-    """XOR difference -> connected components -> morphological rules per defect type."""
-    diff = cv2.morphologyEx(cv2.bitwise_xor(mt, ms), cv2.MORPH_OPEN, K('rect', 3))
+def _topo(m):
+    sk = skeletonize(m > 0).astype(np.uint8); nb = _nb(sk)
+    return int(((sk == 1) & (nb == 1)).sum()), int(((sk == 1) & (nb >= 3)).sum())   # endpoints, branches
+
+def detect(mt, ms, min_area=None):
+    """XOR difference -> connected components -> morphological rules per type + a morphological fingerprint (feat)."""
+    min_area = CONFIG['min_area'] if min_area is None else min_area
+    diff = cv2.bitwise_xor(mt, ms)
+    if CONFIG['diff_open']: diff = cv2.morphologyEx(diff, cv2.MORPH_OPEN, K('rect', 3))
     n, lab_, st, _ = cv2.connectedComponentsWithStats(diff)
     _, tl = cv2.connectedComponents(mt)
     dt = cv2.distanceTransform(mt, cv2.DIST_L2, 3)       # trace half-width map
@@ -52,22 +60,24 @@ def detect(mt, ms, min_area=12):
         x, y, w, h, a = st[i]
         if a < min_area: continue
         c = (lab_ == i).astype(np.uint8); cb = c > 0
-        dil = cv2.dilate(c, K('rect', 5)) > 0
+        dil = cv2.dilate(c, K('rect', 5)) > 0; ring = dil & ~cb
         add = int((cb & (ms > 0) & (mt == 0)).sum()); mis = int((cb & (mt > 0) & (ms == 0)).sum())
-        if add >= mis:                                    # extra copper
-            ids = set(np.unique(tl[dil])) - {0}
-            cls = 2 if len(ids) >= 2 else 4 if len(ids) == 1 else 6   # short / spur / spurious copper
-        else:                                             # missing copper
-            ring = dil & ~cb
-            if ring.sum() and (ms[ring] > 0).mean() > .9: cls = 5      # hole fully enclosed by copper
-            else:
-                (_, _), (rw, rh), _ = cv2.minAreaRect(cv2.findNonZero(c))
-                tw = 2 * dt[cb & (mt > 0)].max() if (cb & (mt > 0)).any() else 1
-                cls = 1 if max(rw, rh) >= .8 * tw else 3  # spans trace width -> open, else mousebite
+        ids = set(np.unique(tl[dil])) - {0}
+        ring_frac = float((ms[ring] > 0).mean()) if ring.sum() else 0.
+        tw = float(2 * dt[cb & (mt > 0)].max()) if (cb & (mt > 0)).any() else 0.
+        (_, _), (rw, rh), _ = cv2.minAreaRect(cv2.findNonZero(c))
+        if add >= mis: cls = 2 if len(ids) >= 2 else 4 if len(ids) == 1 else 6     # short / spur / spurious copper
+        elif ring_frac > .9: cls = 5                                                 # hole fully enclosed by copper
+        else: cls = 1 if max(rw, rh) >= .8 * (tw if tw > 0 else 1) else 3          # spans trace width -> open, else mousebite
         cnt = max(cv2.findContours(c, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0], key=cv2.contourArea)
-        hull = cv2.contourArea(cv2.convexHull(cnt))
-        out.append(dict(cls=cls, name=CLS[cls], bbox=_box(x, y, w, h),
-                        area=int(a), solidity=round(float(cv2.contourArea(cnt) / hull) if hull else 1., 3)))
+        hull = cv2.contourArea(cv2.convexHull(cnt)); sol = float(cv2.contourArea(cnt) / hull) if hull else 1.
+        bb = _box(x, y, w, h); cx, cy = (bb[0] + bb[2]) // 2, (bb[1] + bb[3]) // 2
+        p = (slice(max(0, cy - 24), cy + 24), slice(max(0, cx - 24), cx + 24))
+        ta, tb = _topo(mt[p]); sa, sb = _topo(ms[p])        # local topology change: endpoints / branches
+        hu = cv2.HuMoments(cv2.moments(c, binaryImage=True)).ravel(); hu = (-np.sign(hu) * np.log10(np.abs(hu) + 1e-30)).tolist()
+        feat = [a, sol, w, h, w / max(h, 1), add / (add + mis + 1e-9), len(ids), tw, ring_frac,
+                float((mt[p] > 0).mean()), float((ms[p] > 0).mean()), sa - ta, sb - tb, cls] + hu   # 14 + 7 Hu = 21
+        out.append(dict(cls=cls, name=CLS[cls], bbox=bb, area=int(a), solidity=round(sol, 3), feat=[float(v) for v in feat]))
     return out, diff
 
 # ---------- 4. Skeleton analysis ----------
@@ -97,14 +107,19 @@ def draw(img, dets):
         x1, y1, x2, y2 = d['bbox']; cv2.rectangle(o, (x1, y1), (x2, y2), COLORS[d['cls']], 2)
     return o
 
-def inspect(tmpl_bgr, test_bgr, min_area=30):
+def tally(dets):
+    cnt = {n: 0 for n in CLS.values()}
+    for d in dets: cnt[d['name']] += 1
+    return cnt
+
+def inspect(tmpl_bgr, test_bgr, min_area=None):
     gt, gs = to_gray(tmpl_bgr), to_gray(test_bgr)
-    gs_al, ainfo = align(gt, gs)
+    if CONFIG['align']: gs_al, ainfo = align(gt, gs)
+    else: gs_al, ainfo = gs, dict(matches=0, inliers=0, err_before=0.0, err_after=0.0, applied=False)
     mt, ms = binarize(gt), binarize(gs_al)
     dets, diff = detect(mt, ms, min_area)
     sk, ends, br = skeleton(ms, prune_n=3)
-    cnt = {n: 0 for n in CLS.values()}
-    for d in dets: cnt[d['name']] += 1
-    base = test_bgr if not ainfo['applied'] else cv2.cvtColor(gs_al, cv2.COLOR_GRAY2BGR)
-    return dict(dets=dets, counts=cnt, align=ainfo, skeleton_stats=dict(endpoints=ends, branches=br),
+    base = cv2.cvtColor(gs_al, cv2.COLOR_GRAY2BGR) if ainfo['applied'] else test_bgr
+    return dict(dets=dets, counts=tally(dets), align=ainfo, skeleton_stats=dict(endpoints=ends, branches=br),
+                gt=gt, gs=gs_al, mt=mt, ms=ms, base=base,
                 images=dict(overlay=draw(base, dets), original=test_bgr, processed=ms, difference=diff, skeleton=sk))

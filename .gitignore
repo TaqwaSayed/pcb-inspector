@@ -1,8 +1,53 @@
-﻿DeepPCB/
-__pycache__/
-*.pyc
+# Python virtual environments
 .venv/
 venv/
+env/
+ENV/
+
+# Python bytecode and generated caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# IDE and editor state
 .idea/
+.vscode/
+*.iml
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Downloaded dataset and local data
+/DeepPCB/
+/data/
+
+# Optional large neural-network weights (keep morph_rf.joblib tracked)
 *.pt
 *.pth
+
+# Local editor backups, temporary files, and logs
+*.backup*
+*.bak
+*.old
+*.tmp
+*.temp
+*.log
+*~
+Thumbs.db
+.DS_Store
+
+# Tool/runtime caches
+.cache/

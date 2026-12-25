@@ -1,66 +1,76 @@
-# PCB Inspector — تقرير الشخص الأول (Person 1)
+# PCB Inspector — تقرير التنفيذ
 
-## 1) تقسيم الشغل (50/50)
-| الشخص 1 (تم) | الشخص 2 (المتبقي) |
-|---|---|
-| تحضير الداتا (DeepPCB) | تصنيف العيوب: CNN + SimCLR + Few-shot (5/10/50) |
-| Top-Hat/Bottom-Hat + Otsu + Opening/Closing | دمج البصمة المورفولوجية مع Deep (Fusion) |
-| المحاذاة: ORB + RANSAC Homography | إعادة بناء 2.5D: Heightmap → Marching Cubes → Smoothing/Decimation → STL |
-| كشف العيوب الستة بقواعد Morphology | تاب **3D View** (مجسم تفاعلي + تلوين العيوب + زرار STL) |
-| Skeleton / Pruning / Distance Transform | تاب **Metrics** للتصنيف + Confusion Matrix |
-| الـ API (FastAPI) + تاب **Inspect** + تاب **Morphology Lab** | الـ Ablation (إزالة كل وحدة وقياس الأثر) |
-| تقييم الكشف (IoU > 0.33) + خطأ المحاذاة | ربط كل ده في Report وSlides (مشترك) |
+## 1) الحالة الحالية
+المشروع كله اتبنى (نصيب الشخص 1 + نصيب الشخص 2) وشغّال محلياً بواجهة HTML/JS + FastAPI (بدون Streamlit).
+**اللي لسه محتاج منك:** تدريب CNN/SimCLR على Colab (النوتبوك جاهز `colab_train.ipynb`)، وبعدها الـ Report والـ Slides. التفاصيل في آخر التقرير.
 
-## 2) اللي اتعمل فعلاً
-**الهيكل:** `core/pipeline.py` (المنطق) ← `api.py` (FastAPI) ← `frontend/index.html` (واجهة HTML/JS بدون Streamlit) + `eval_detection.py`.
+## 2) اللي اتعمل
+| الجزء | الملف | الحالة |
+|---|---|---|
+| تحضير (Top-Hat/Bottom-Hat, Otsu, Opening/Closing) | `core/pipeline.py` | تم + متقاس |
+| محاذاة ORB + RANSAC (مع حماية من Homography خاطئ) | `core/pipeline.py` | تم + متقاس |
+| كشف العيوب الستة بقواعد Morphology + Distance Transform | `core/pipeline.py` | تم + متقاس |
+| Skeleton / Pruning / endpoints / branches | `core/pipeline.py` | تم |
+| بصمة مورفولوجية (21 خاصية: المساحة، Solidity، Hu Moments، تغيّر النهايات/التفرعات محلياً، عرض المسار، ...) | `core/pipeline.py` | تم |
+| مصنّف البصمة (RandomForest) + إنذارات كاذبة = كلاس background + Few-shot | `train_morph.py` | تم + متقاس |
+| CNN + SimCLR + Few-shot + Fusion | `colab_train.ipynb`, `core/cnn.py`, `core/classify.py` | **الكود جاهز، لسه ما اتشغلش** (يحتاج GPU) |
+| تكبير منطقة العيب (أو اللوحة كلها) + مجسم 3D من **صورة واحدة**: Shape from Shading (Pentland) + Shape from Texture + Marching Cubes → تلوين (نحاس دهبي / لوحة خضرا / العيب متلوّن) → STL | `core/shape3d.py`, `core/mesh.py` | تم + متجرّب |
+| الواجهة: Inspect (مع اختيار المصنّف) / 3D View تفاعلي (Three.js) + تحميل STL / Morphology Lab / Metrics (مقارنة + Few-shot + Ablation) | `frontend/index.html` | تم |
+| Ablation | `ablation.py` | تم |
 
-1. **التحضير:** تسوية الإضاءة بـ Top-Hat/Bottom-Hat، Otsu، Opening/Closing، وتصحيح اتجاه النحاس تلقائياً.
-2. **المحاذاة:** ORB + BFMatcher + RANSAC. بتتطبق بس لو قللت خطأ إعادة الإسقاط فعلاً (حماية من Homography خاطئ).
-3. **الكشف:** XOR بين اللوحة السليمة والمتفحصة ← Connected Components ← قواعد لكل نوع:
-   - **Short / Spur / Spurious copper:** نحاس زيادة، والنوع حسب عدد المسارات الأصلية اللي لمسها (2+ / 1 / 0).
-   - **Pin-hole:** نحاس ناقص محاط بالنحاس بالكامل.
-   - **Open / Mousebite:** نحاس ناقص، والتفرقة بمقارنة حجم العيب بعرض المسار من الـ Distance Transform.
-   - كل عيب بيطلع معاه (area, solidity, bbox) جاهزة لبصمة الشخص 2.
-4. **Skeleton:** Skeletonize + Pruning + عدد النهايات والتفرعات.
-5. **الواجهة:** تاب Inspect (صورة بصناديق ملونة + جدول + حالة الفحص + 4 صور تحليل: Original/Processed/Difference/Skeleton)، تاب Morphology Lab (10 عمليات × 3 أشكال Structuring Element × Slider للحجم بنتيجة لحظية)، تاب Metrics (يقرأ النتائج الحقيقية). تاب 3D فيه Placeholder للشخص 2.
-6. **الـ API:** `POST /api/inspect`، `GET /api/sample/{i}`، `POST /api/lab`، `GET /api/metrics`.
+## 3) النتائج الحقيقية (DeepPCB، 500 زوج اختبار)
+**الكشف** (العيب يعتبر مكتشف لو IoU > 0.33، مع القواعد فقط): Precision 52.7% / Recall 94.6% / F1 67.7%
+**خطأ إعادة الإسقاط بعد RANSAC:** 3.37px ← 0.98px
 
-## 3) النتائج الحقيقية (DeepPCB، كل الـ 500 زوج اختبار)
-| المقياس | القيمة |
-|---|---|
-| **كشف العيب (بغض النظر عن النوع)** | Precision 52.7% / **Recall 94.6%** / F1 67.7% |
-| كشف + نوع صحيح (class-aware) | Precision 31.4% / Recall 56.3% / F1 40.3% |
-| خطأ إعادة الإسقاط (RANSAC) | 3.37px ← **0.98px** |
+**التصنيف: Morphology (قواعد) مقابل بصمة + RF** (Precision/Recall/F1 = كشف + نوع صح معاً)
+| الطريقة | دقة النوع | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Rules (Morphology) | 59.5% | 31.4% | 56.3% | 40.3% |
+| Morphology fingerprint + RF | 83.2% | 80.1% | 78.7% | 79.4% |
+*(سطور CNN/SimCLR/Fusion بتظهر بعد تشغيل نوتبوك Colab)*
 
-| النوع | Precision | Recall | F1 |
+**F1 لكل نوع عيب:**
+| النوع | قواعد فقط | بصمة + RF | Precision (RF) | Recall (RF) |
+|---|---|---|---|---|
+| open | 42.3% | 80.6% | 82.2% | 79.1% |
+| short | 58.1% | 75.7% | 77.9% | 73.6% |
+| mousebite | 71.2% | 76.8% | 73.2% | 80.7% |
+| spur | 39.1% | 80.8% | 85.8% | 76.4% |
+| pin-hole | 10.0% | 82.5% | 80.0% | 85.1% |
+| spurious copper | 12.5% | 80.4% | 84.3% | 76.8% |
+
+**Few-shot للبصمة + RF (دقة النوع):** 5 أمثلة = 64.3% · 10 = 76.0% · 50 = 79.3%
+
+**Ablation** (الكشف بالقواعد، أول 60 زوج اختبار فقط):
+| الإعداد | Precision | Recall | F1 |
 |---|---|---|---|
-| open | 28.9 | 78.9 | 42.3 |
-| short | 47.4 | 74.9 | 58.1 |
-| mousebite | 77.9 | 65.5 | **71.2** |
-| spur | 25.7 | 81.6 | 39.1 |
-| pin-hole | 9.4 | 10.6 | 10.0 |
-| spurious copper | 11.7 | 13.4 | 12.5 |
+| Full pipeline | 74.8% | 91.7% | 82.4% |
+| - Top-Hat/Bottom-Hat | 77.0% | 89.1% | 82.6% |
+| - Opening/Closing cleanup | 77.4% | 88.8% | 82.7% |
+| - Alignment (ORB+RANSAC) | 70.8% | 89.3% | 79.0% |
+| - Difference opening | 19.1% | 79.2% | 30.7% |
+| - Area filter (min_area=12) | 11.4% | 83.7% | 20.1% |
 
-*(الأرقام اللي في صورة التصور 98.7% وغيرها كانت شكل مقترح فقط، دي الأرقام الفعلية.)*
+## 3b) الـ 3D: Shape from Shading + Shape from Texture
+- **التكبير:** القص حوالين العيب (أو اللوحة كلها) وتكبيره ×3/×4/×6 بـ Bicubic، والقناع بـ Bilinear ثم Threshold.
+- **Shape from Shading:** طريقة Pentland الخطية (سطح Lambertian، اتجاه إضاءة معروف) بتحل المعادلة في مجال Fourier مع تنظيم (Regularization) علشان تطلّع relief من سطوع الصورة. الإشارة (محدب/مقعّر) بتتظبط بمقارنتها بالقناع، لأن الـ SfS من صورة واحدة فيه غموض Convex/Concave.
+- **Shape from Texture:** حجم الـ texel (عرض المسار/الوسادة، من الـ Distance Transform) بيتغير مع الميل، فبنعمل Fit لـ log(حجم الـ texel) على مستوى، وبنحسب اتجاه الميل. بنقيس **R²** علشان نعرف لو الميل حقيقي ولا مجرد اختلاف تصميم المسارات. على لوحات DeepPCB (مسطّحة) الـ R² بيطلع ضعيف، فالنتيجة بتقول "flat board" ومش بنرسم ميل وهمي.
+- **Hybrid (الافتراضي):** 60% قناع النحاس (بارز) + 30% relief الـ SfS + مستوى الميل من الـ Texture. لوحدهم الـ SfS من صورة واحدة مش كفاية (الـ albedo بيلخبط)، فالدمج هو اللي بيدّي شكل ثلاثي الأبعاد مقنع.
+- **الألوان:** النحاس دهبي، اللوحة خضرا، ومنطقة العيب متلوّنة بلون نوعه. القيد الصريح: ده مجسم 2.5D مستنتج من صورة واحدة، مش قياس حقيقي للعمق.
 
 ## 4) قراءة النتائج بصراحة
-- **الكشف قوي في الـ Recall (94.6%)** يعني تقريباً مفيش عيب بيفوت، لكن **الـ Precision 52.7%** لأن الفرق بين الصورتين بيطلع ضوضاء (اختلاف إضاءة/حواف) بتتحسب عيوب. ده قرار مقصود في الـ pipeline الكلاسيكي: أي مرشح ضعيف يتفلتر بعدين.
-- **التفرقة بين الأنواع هي النقطة الضعيفة**، خصوصاً pin-hole وspurious copper (حوالي 10%). القواعد البسيطة (عدد المسارات اللي لمسها العيب، أو هل هو محاط بنحاس) مش كفاية لأن العيوب دي صغيرة وشكلها متقارب. **ده بالظبط الدور المنطقي للـ CNN/SimCLR والـ Fusion عند الشخص 2**، وبيدي مقارنة "Morphology مقابل Deep" حقيقية في الـ Report بدل نتيجة مصطنعة.
-- الحد الأدنى للمساحة (`min_area=30`) اتختار بـ Sweep على 50 زوج (12/20/30/45)، وبيعدل في الـ API.
-- ملاحظة: صور DeepPCB متحاذية أصلاً تقريباً، فتأثير RANSAC هنا محدود وبيظهر أكتر على صور PKU.
+- المصنّف المورفولوجي (RF) على البصمة رفع الـ F1 الكلي من 40.3% إلى 79.4% لأنه بيحذف الإنذارات الكاذبة وبيصحّح النوع (خصوصاً pin-hole وspurious copper اللي القواعد كانت ضعيفة فيهم).
+- الـ Ablation: **الفلترة (فتح الفرق + حد أدنى للمساحة) هي أهم وحدة بفارق كبير**، والمحاذاة بتحسّن F1 بشكل واضح، أما **Top-Hat/Bottom-Hat وOpening/Closing ما فرقوش على DeepPCB** (النتيجة تساوي أو أحسن شوية من غيرهم) لأن صور DeepPCB نضيفة وإضاءتها شبه موحدة. لازم تقولي كده صراحة في المناقشة، وتقولي إن أثرهم متوقع يظهر أكتر على صور PKU الأقل نظافة.
+- الـ Ablation اتقاس على 60 زوج بس (علشان الوقت على CPU)، فالفروق الصغيرة (أقل من 1%) مش دليل قوي.
+- أرقام الـ Training المحلية استخدمت **800 من 1000 زوج** trainval (قيود الوقت). نوتبوك Colab بيستخدم الـ 1000 كاملين.
+- مفيش أرقام CNN/SimCLR لسه، فماتكتبيش أرقام ليهم قبل تشغيل النوتبوك.
 
-## 5) تشغيل المشروع
-```
-pip install -r requirements.txt
-git clone https://github.com/tangsanli5201/DeepPCB.git
-uvicorn api:app --reload          # افتح http://127.0.0.1:8000
-python eval_detection.py DeepPCB/PCBData      # يحدّث results/detection_metrics.json
-```
+## 5) القيود (للـ Report)
+المجسم 2.5D (سطح بارتفاع) مش 3D كامل، وارتفاعات النحاس مبالغ فيها للعرض. جزء من عيوب DeepPCB مضاف صناعياً. الجودة تعتمد على الـ Thresholding، والصور المتحاذية أصلاً بتقلل أثر المحاذاة.
 
-## 6) الخطوة الجاية للشخص الثاني (بالترتيب)
-1. **تدريب مصنف على patches:** اقطع patch حوالين كل `bbox` من `core.pipeline.inspect()` (الـ Ground Truth للتدريب من `train` split) وجرّب CNN صغير ثم SimCLR + Linear probe، مع Few-shot (5/10/50). الهدف الأساسي: رفع pin-hole وspurious copper وopen/spur.
-2. **بصمة مورفولوجية:** المساحة والـ solidity موجودين جاهزين في كل detection، ضيف Hu Moments وعدد النهايات/التفرعات (الدالة `skeleton()` موجودة)، وقارن بالـ CNN ثم اعمل Fusion.
-3. **فلترة الـ False Positives:** المصنف نفسه يضيف كلاس "no defect" (يرفع الـ Precision من 52.7%).
-4. **الـ 2.5D:** من `images['processed']` اعمل Heightmap (نحاس = ارتفاع، لوحة = 0) ← Marching Cubes ← trimesh/PyVista ← تلوين مواضع `defects` ← تصدير STL. ضيف `POST /api/mesh` في `api.py` (مكانه معلّم) وعبّي تاب 3D View في `frontend/index.html`.
-5. **الـ Ablation:** شغّل `eval_detection.py` مع تعطيل كل وحدة (Top-Hat / المحاذاة / Opening / `min_area`) وسجّل الفرق.
-6. اربط نتايج التصنيف في تاب Metrics (يقرأ JSON من `results/`) واكتبوا الـ Report والـ Slides سوا.
+## 6) اللي فاضل عليكي
+1. **ارفعي الكود الجديد على GitHub** (`git add .` ← `git commit` ← `git push`).
+2. **شغّلي `colab_train.ipynb` على Colab** (T4 GPU، Run all، حوالي 20–40 دقيقة). هينزّل `cnn.pt` و`classification_metrics.json`.
+3. حطي `cnn.pt` في فولدر `models/` وبدّلي ملف `results/classification_metrics.json` بالملف اللي نزل، وجرّبي الواجهة في وضع CNN وFusion. (محتاجة `pip install torch` على جهازك علشان الـ CNN، وهو اختياري.)
+4. **الـ Report والـ Slides**: استخدمي جداول القسم 3 بعد تحديثها بأرقام CNN/SimCLR/Fusion.
+5. **المذاكرة**: ابدئي بـ `core/pipeline.py` ثم `core/classify.py` ثم `core/mesh.py`.

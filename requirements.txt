@@ -3,4 +3,8 @@ uvicorn
 python-multipart
 opencv-python-headless
 scikit-image
+scikit-learn
+joblib
+scipy
 numpy
+# torch   (optional: only needed to use the CNN / Fusion modes in the app: pip install torch)

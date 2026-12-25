@@ -4,7 +4,7 @@ from core.pipeline import inspect, CLS
 def iou(a, b):
     ix = max(0, min(a[2], b[2]) - max(a[0], b[0])); iy = max(0, min(a[3], b[3]) - max(a[1], b[1])); i = ix * iy
     return i / ((a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - i + 1e-9)
-def run(root, limit=None):
+def run(root, limit=None, save=True):
     lines = [l.split() for l in open(os.path.join(root, 'test.txt')) if l.strip()][:limit]
     tp = {k: 0 for k in CLS}; fp = dict(tp); fn = dict(tp); dtp = dfp = dfn = 0; errs = []
     for jpg, txt in lines:
@@ -28,5 +28,6 @@ def run(root, limit=None):
     res = dict(images=len(lines), detection=f(dtp, dfp, dfn), per_class={CLS[k]: f(tp[k], fp[k], fn[k]) for k in CLS},
                class_aware=f(sum(tp.values()), sum(fp.values()), sum(fn.values())),
                alignment=dict(err_before=float(np.mean([e[0] for e in errs])), err_after=float(np.mean([e[1] for e in errs]))))
-    json.dump(res, open('results/detection_metrics.json', 'w'), indent=1); return res
+    if save: json.dump(res, open('results/detection_metrics.json', 'w'), indent=1)
+    return res
 if __name__ == '__main__': print(json.dumps(run(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else None), indent=1))
